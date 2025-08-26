@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="ar">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>لعبة سيارة بسيطة - قابل للتشغيل على الكمبيوتر</title>
+  <style>
+    :root{--bg:#111;--road:#2b2b2b;--line:#e6e6e6}
+    html,body{height:100%;margin:0;font-family:Tahoma,Arial,Helvetica,sans-serif;background:linear-gradient(180deg,#0b1220,#0f1724);color:#fff;display:flex;align-items:center;justify-content:center}
+    .wrapper{width:420px}
+    canvas{display:block;background:linear-gradient(#4a4a4a,#3a3a3a);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+    .hud{margin-top:10px;display:flex;justify-content:space-between;align-items:center}
+    .panel{background:rgba(255,255,255,0.06);padding:8px 10px;border-radius:8px;font-size:14px}
+    .controls{margin-top:12px;background:rgba(0,0,0,0.25);padding:10px;border-radius:8px;font-size:13px;line-height:1.5}
+    a.btn{color:#fff;text-decoration:none;background:#2563eb;padding:6px 10px;border-radius:6px}
+    .footer{margin-top:8px;font-size:12px;opacity:.8}
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <canvas id="game" width="360" height="640" tabindex="0"></canvas>
+
+    <div class="hud">
+      <div class="panel">النتيجة: <span id="score">0</span></div>
+      <div class="panel">السرعة: <span id="spd">1</span></div>
+    </div>
+
+    <div class="controls">
+      <strong>كيفية اللعب (PC):</strong>
+      <ul>
+        <li><strong>اسهم اليمين/اليسار</strong> للتحرك يمين/يسار</li>
+        <li><strong>سهم أعلى / W</strong> لزيادة السرعة</li>
+        <li><strong>سهم أسفل / S</strong> للتباطؤ أو الفرامل</li>
+        <li><strong>مسافة / Space</strong> لإعادة تشغيل اللعبة عند الخسارة</li>
+      </ul>
+      <div class="footer">نصيحة: حاول تجنب السيارات والعقبات. كلما زادت المدة، تزداد السرعة وصعوبة اللعبة.</div>
+    </div>
+  </div>
+
+  <script>
+  // لعبة سيارة بسيطة على canvas
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  // حالة اللعبة
+  let gameOver = false;
+  let score = 0;
+  let speed = 1; // عامل سرعة عام
+  let laneWidth = W * 0.6; // عرض الطريق
+  let roadX = (W - laneWidth) / 2;
+  let player = {x: W/2, y: H - 120, w: 34, h: 60, vx:0};
+  let obstacles = [];
+  let frames = 0;
+
+  // إعدادات توليد العقبات
+  function spawnObstacle(){
+    const laneCount = 3;
+    const laneW = laneWidth / laneCount;
+    const r = Math.random();
+    const lane = Math.floor(Math.random() * laneCount);
+    const ow = laneW * 0.8;
+    const ox = roadX + lane * laneW + (laneW - ow)/2;
+    const owY = -80;
+    const speedFactor = 1 + Math.random() * 0.8;
+    obstacles.push({x:ox + (laneW-ow)/2, y:owY, w:ow, h:50, s: speedFactor});
+  }
+
+  // رسم الطريق
+  function drawRoad(){
+    // الخلفية الطريق
+    ctx.fillStyle = '#111';
+    ctx.fillRect(0,0,W,H);
+
+    // طريق
+    ctx.fillStyle = '#2b2b2b';
+    ctx.fillRect(roadX,0,laneWidth,H);
+
+    // خطوط جانبية
+    ctx.fillStyle = '#444';
+    ctx.fillRect(roadX-6,0,6,H);
+    ctx.fillRect(roadX+laneWidth,0,6,H);
+
+    // خطوط مقسمة
+    const laneCount = 3;
+    const dashH = 30;
+    const gap = 20;
+    const laneW = laneWidth / laneCount;
+    ctx.fillStyle = '#e6e6e6';
+    for(let i=1;i<laneCount;i++){
+      let x = roadX + i*laneW - 2;
+      for(let y= -((frames* (2*speed))% (dashH+gap)); y<H; y+=dashH+gap){
+        ctx.fillRect(x,y,4,dashH);
+      }
+    }
+  }
+
+  // رسم اللاعب
+  function drawPlayer(){
+    ctx.save();
+    ctx.fillStyle = '#ff4d4d';
+    roundRect(ctx, player.x - player.w/2, player.y - player.h/2, player.w, player.h, 6, true, false);
+    // نافذة
+    ctx.fillStyle = 'rgba(255,255,255,0.15)';
+    roundRect(ctx, player.x - player.w/4, player.y - player.h/3, player.w/2, player.h/4, 3, true, false);
+    ctx.restore();
+  }
+
+  // رسم العقبات
+  function drawObstacles(){
+    ctx.fillStyle = '#1f2937';
+    obstacles.forEach(o => {
+      roundRect(ctx, o.x, o.y, o.w, o.h, 6, true, false);
+      // خطوط صغيرة
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fillRect(o.x+6, o.y+8, o.w-12, 6);
+      ctx.fillStyle = '#1f2937';
+    });
+  }
+
+  // مساعدة رسم مستطيل بزوايا مدورة
+  function roundRect(ctx, x, y, w, h, r, fill, stroke){
+    if (typeof r === 'undefined') r = 5;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    if(fill) ctx.fill();
+    if(stroke) ctx.stroke();
+  }
+
+  // تحديث الفيزياء
+  function update(dt){
+    frames++;
+    // تحديث مكان اللاعب
+    player.x += player.vx * dt;
+    // حدود الطريق
+    const leftLimit = roadX + player.w/2 + 4;
+    const rightLimit = roadX + laneWidth - player.w/2 - 4;
+    if(player.x < leftLimit) player.x = leftLimit;
+    if(player.x > rightLimit) player.x = rightLimit;
+
+    // توليد عقبات كل شيء
+    if(frames % Math.max(40, 120 - Math.floor(score/10)) === 0){
+      spawnObstacle();
+    }
+
+    // تحديث العقبات
+    for(let i = obstacles.length - 1; i >= 0; i--){
+      const o = obstacles[i];
+      o.y += (2 + speed*1.5) * o.s * dt;
+      if(o.y > H + 100) obstacles.splice(i,1);
+      // تصادم
+      if(rectIntersect(player.x - player.w/2, player.y - player.h/2, player.w, player.h, o.x, o.y, o.w, o.h)){
+        gameOver = true;
+      }
+    }
+
+    // زيادة النتيجة والسرعة تدريجيا
+    if(!gameOver){
+      score += dt * speed * 0.2;
+      if(frames % 180 === 0) speed += 0.1; // تزداد الصعوبة تدريجيا
+    }
+
+    document.getElementById('score').innerText = Math.floor(score);
+    document.getElementById('spd').innerText = speed.toFixed(1);
+  }
+
+  function rectIntersect(x1,y1,w1,h1,x2,y2,w2,h2){
+    return !(x2 > x1 + w1 || x2 + w2 < x1 || y2 > y1 + h1 || y2 + h2 < y1);
+  }
+
+  // رسم كل شيء
+  function render(){
+    drawRoad();
+    drawObstacles();
+    drawPlayer();
+
+    if(gameOver){
+      ctx.fillStyle = 'rgba(0,0,0,0.6)';
+      ctx.fillRect(0,0,W,H);
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.font = '24px Tahoma, Arial';
+      ctx.fillText('انتهت اللعبة!', W/2, H/2 - 10);
+      ctx.font = '16px Tahoma, Arial';
+      ctx.fillText('اضغط Space لإعادة التشغيل', W/2, H/2 + 20);
+    }
+  }
+
+  // الحلقة الرئيسية
+  let lastT = performance.now();
+  function loop(now){
+    const dt = Math.min(30, now - lastT) / 16; // معدل زمني مبسط
+    lastT = now;
+    if(!gameOver) update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // إدخال من لوحة المفاتيح
+  const keys = {};
+  window.addEventListener('keydown', (e) => {
+    if(e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A'){
+      player.vx = -4;
+      keys.left = true;
+    }
+    if(e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D'){
+      player.vx = 4;
+      keys.right = true;
+    }
+    if(e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W'){
+      speed = Math.min(6, speed + 0.4);
+    }
+    if(e.key === 'ArrowDown' || e.key === 's' || e.key === 'S'){
+      speed = Math.max(0.6, speed - 0.6);
+    }
+    if(e.code === 'Space'){
+      if(gameOver) restart();
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    if(e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A'){
+      keys.left = false;
+      if(!keys.right) player.vx = 0;
+      else player.vx = 4;
+    }
+    if(e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D'){
+      keys.right = false;
+      if(!keys.left) player.vx = 0;
+      else player.vx = -4;
+    }
+  });
+
+  // إعادة تشغيل
+  function restart(){
+    gameOver = false;
+    score = 0;
+    speed = 1;
+    obstacles = [];
+    frames = 0;
+    player.x = W/2;
+    player.vx = 0;
+  }
+
+  // بدء اللعبة
+  restart();
+  requestAnimationFrame(loop);
+
+  // اجعل الكانفاس يلتقط التركيز عند النقر للسماح بإدخال المفاتيح
+  canvas.addEventListener('click', ()=> canvas.focus());
+
+  </script>
+</body>
+</html>
